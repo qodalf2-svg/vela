@@ -205,6 +205,7 @@ android {
 
     defaultConfig {
         applicationId = "com.velamare.music"
+        manifestPlaceholders["appLabel"] = "Velamare"
         minSdk = 24
         targetSdk = 37
         versionCode = 154

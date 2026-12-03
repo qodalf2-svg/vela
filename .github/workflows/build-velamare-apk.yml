@@ -14,6 +14,9 @@ on:
           - debug
           - release
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     name: Build Velamare Android APK
@@ -66,7 +69,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          find "androidApp/build/outputs/apk/$BUILD_VARIANT" -type f -name '*.apk' -print -exec cp {} dist/ \;
+          APK_SRC=$(find "androidApp/build/outputs/apk/$BUILD_VARIANT" -type f -name '*.apk' | head -n 1)
+          test -n "$APK_SRC"
+          cp "$APK_SRC" "dist/Velamare-${BUILD_VARIANT}.apk"
           ls -lh dist/
 
       - name: Upload Velamare APK artifact
@@ -76,3 +81,21 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish Velamare APK to GitHub Releases
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_VARIANT: ${{ inputs.variant || 'debug' }}
+        run: |
+          set -euo pipefail
+          APK_FILE="dist/Velamare-${BUILD_VARIANT}.apk"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="latest"
+          NOTES="Velamare Android APK (${BUILD_VARIANT}) built from commit ${SHORT_SHA}."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_FILE" --clobber
+            gh release edit "$TAG" --title "Velamare Latest (${SHORT_SHA})" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" "$APK_FILE" --title "Velamare Latest (${SHORT_SHA})" --notes "$NOTES" --latest
+          fi

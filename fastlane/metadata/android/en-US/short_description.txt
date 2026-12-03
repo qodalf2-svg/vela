@@ -1,1 +1,1 @@
-Material 3 YouTube Music client for Android
+Obsidian-dark YouTube Music client with Genre-Adaptive Player
