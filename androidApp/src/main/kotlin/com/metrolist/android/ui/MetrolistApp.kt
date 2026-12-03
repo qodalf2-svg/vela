@@ -454,6 +454,7 @@ fun MetrolistApp(
     MetrolistTheme(
         darkTheme = darkTheme,
         dynamicColor = materialYouEnabled && hasDynamicColorSdk && artworkSeedColor == null,
+        themeColorFromArtwork = artworkSeedColor != null,
         themeColor =
             resolveThemeSeedColor(
                 materialYouEnabled = materialYouEnabled,
