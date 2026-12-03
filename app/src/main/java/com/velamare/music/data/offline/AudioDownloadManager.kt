@@ -24,12 +24,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 @Immutable
@@ -156,6 +158,7 @@ class AudioDownloadManager(
                         FileOutputStream(partFile).use { output ->
                             val buffer = ByteArray(16 * 1024)
                             while (true) {
+                                if (!isActive) throw CancellationException("Download cancelled")
                                 val read = input.read(buffer)
                                 if (read == -1) break
                                 output.write(buffer, 0, read)
@@ -275,9 +278,9 @@ class AudioDownloadManager(
 fun formatStorageSize(bytes: Long): String {
     if (bytes <= 0L) return "0 B"
     val kb = bytes / 1024.0
-    if (kb < 1024.0) return String.format("%.0f KB", kb)
+    if (kb < 1024.0) return String.format(Locale.US, "%.0f KB", kb)
     val mb = kb / 1024.0
-    if (mb < 1024.0) return String.format("%.1f MB", mb)
+    if (mb < 1024.0) return String.format(Locale.US, "%.1f MB", mb)
     val gb = mb / 1024.0
-    return String.format("%.2f GB", gb)
+    return String.format(Locale.US, "%.2f GB", gb)
 }

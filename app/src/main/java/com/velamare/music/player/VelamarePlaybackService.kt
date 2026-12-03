@@ -6,14 +6,12 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.velamare.music.MainActivity
-import okhttp3.OkHttpClient
+import com.velamare.music.VelamareApp
 
 class VelamarePlaybackService : MediaSessionService() {
 
@@ -23,15 +21,8 @@ class VelamarePlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        val okHttp = OkHttpClient.Builder()
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
-
-        val httpFactory = OkHttpDataSource.Factory(okHttp)
-            .setUserAgent("com.google.android.apps.youtube.vr.oculus/1.61.48 (Linux; U; Android 12L) gzip")
-
-        val dataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
+        val appContainer = (application as VelamareApp).container
+        val dataSourceFactory = appContainer.audioCacheManager.buildCachedDataSourceFactory()
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)

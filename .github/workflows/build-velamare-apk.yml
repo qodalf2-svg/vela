@@ -85,10 +85,10 @@ jobs:
           APK_FILE="dist/Velamare-${BUILD_VARIANT}.apk"
           SHORT_SHA="${GITHUB_SHA::7}"
           TAG="latest"
-          NOTES="Velamare Clean Build Stage 1 (${BUILD_VARIANT}) from commit ${SHORT_SHA}."
+          NOTES="Velamare Clean Build Stage 1+2 (${BUILD_VARIANT}) from commit ${SHORT_SHA}."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK_FILE" --clobber
-            gh release edit "$TAG" --title "Velamare Stage 1 (${SHORT_SHA})" --notes "$NOTES" --latest
+            gh release edit "$TAG" --title "Velamare Stage 1+2 (${SHORT_SHA})" --notes "$NOTES" --latest
           else
-            gh release create "$TAG" "$APK_FILE" --title "Velamare Stage 1 (${SHORT_SHA})" --notes "$NOTES" --latest
+            gh release create "$TAG" "$APK_FILE" --title "Velamare Stage 1+2 (${SHORT_SHA})" --notes "$NOTES" --latest
           fi

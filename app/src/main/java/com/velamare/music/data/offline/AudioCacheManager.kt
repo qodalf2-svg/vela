@@ -42,7 +42,7 @@ class AudioCacheManager(
     private val _cacheSizeBytes = MutableStateFlow(0L)
     val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
 
-    fun getOrCreateCache(): SimpleCache = synchronized(lock) {
+    private fun getOrCreateCache(): SimpleCache = synchronized(lock) {
         simpleCache ?: SimpleCache(
             cacheDir,
             LeastRecentlyUsedCacheEvictor(maxCacheBytes),

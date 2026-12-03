@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.velamare.music.BuildConfig
+import com.velamare.music.data.offline.formatStorageSize
 import com.velamare.music.domain.model.VelaGenreMode
 import com.velamare.music.ui.theme.VelamareColors
 
@@ -39,9 +40,15 @@ fun ProfileScreen(
     genreMode: VelaGenreMode,
     localTrackCount: Int,
     likedCount: Int,
+    playlistCount: Int,
+    downloadedCount: Int,
+    totalDownloadedBytes: Long,
+    streamCacheBytes: Long,
     bottomContentPadding: Dp,
     onSelectGenreMode: (VelaGenreMode) -> Unit,
     onOpenPlayerPreview: () -> Unit,
+    onClearStreamCache: () -> Unit,
+    onClearAllDownloads: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LazyColumn(
@@ -103,7 +110,7 @@ fun ProfileScreen(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "$likedCount liked · $localTrackCount device audio · v${BuildConfig.VERSION_NAME}",
+                            text = "$likedCount liked · $playlistCount playlists · $downloadedCount offline · v${BuildConfig.VERSION_NAME}",
                             color = VelamareColors.InkSecondary,
                             fontSize = 12.5.sp,
                         )
@@ -195,17 +202,92 @@ fun ProfileScreen(
             ) {
                 Column(
                     modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = "Stage 1 Engine Modules",
+                        text = "Offline Storage & Cache",
                         color = VelamareColors.InkPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    EngineStatusRow("Audio Engine", "AndroidX Media3 + ExoPlayer")
+                    Text(
+                        text = "Played tracks are cached automatically so replays use zero mobile data.",
+                        color = VelamareColors.InkSecondary,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                    )
+                    EngineStatusRow("Stream Cache (256 MB LRU)", formatStorageSize(streamCacheBytes))
+                    EngineStatusRow("Offline Downloads ($downloadedCount)", formatStorageSize(totalDownloadedBytes))
+                    EngineStatusRow("Device Audio Indexed", "$localTrackCount tracks")
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            color = VelamareColors.ObsidianBg,
+                            shape = RoundedCornerShape(percent = 50),
+                            border = BorderStroke(1.dp, VelamareColors.ObsidianBorder),
+                            onClick = onClearStreamCache,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Clear Cache",
+                                    color = VelamareColors.InkPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                        Surface(
+                            color = VelamareColors.ObsidianBg,
+                            shape = RoundedCornerShape(percent = 50),
+                            border = BorderStroke(1.dp, VelamareColors.CoralAccent.copy(alpha = 0.45f)),
+                            onClick = onClearAllDownloads,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(vertical = 9.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "Clear Downloads",
+                                    color = VelamareColors.CoralSoft,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Surface(
+                color = VelamareColors.ObsidianCard,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, VelamareColors.ObsidianBorder),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Engine Modules (Stage 1 + 2)",
+                        color = VelamareColors.InkPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    EngineStatusRow("Audio Engine", "AndroidX Media3 + SimpleCache")
                     EngineStatusRow("Streaming Source", "InnerTube (Isolated Module)")
-                    EngineStatusRow("Offline Source", "Android MediaStore")
+                    EngineStatusRow("Library Database", "Room (Playlists · History · Likes)")
+                    EngineStatusRow("Offline Audio", "Downloader + MediaStore")
                     EngineStatusRow("Synced Lyrics", "LRCLIB API + LRC Parser")
                 }
             }

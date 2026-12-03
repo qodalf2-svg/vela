@@ -61,7 +61,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.velamare.music.domain.model.NavTabId
 import com.velamare.music.domain.model.VelaGenreTheme
 import com.velamare.music.ui.VelamareViewModel
+import com.velamare.music.ui.components.AddToPlaylistBottomSheet
 import com.velamare.music.ui.components.LyricsBottomSheet
+import com.velamare.music.ui.components.PlaylistNameDialog
 import com.velamare.music.ui.components.QueueBottomSheet
 import com.velamare.music.ui.components.VelamareGlassyNavBar
 import com.velamare.music.ui.components.VelamareGlassyNavDefaults
@@ -127,6 +129,10 @@ private fun VelamareRoot(
         vm.closePlayer()
     }
 
+    BackHandler(enabled = !uiState.isPlayerOpen && uiState.selectedTab == NavTabId.LIBRARY && uiState.selectedPlaylistId != null) {
+        vm.closePlaylist()
+    }
+
     val navTabs = remember {
         listOf(
             VelamareNavTab("home", "Home", Icons.Outlined.Home, Icons.Rounded.Home),
@@ -172,14 +178,28 @@ private fun VelamareRoot(
                 query = uiState.searchQuery,
                 searchState = uiState.searchState,
                 activeTrackId = uiState.activeTrack.id,
+                downloadedTrackIds = uiState.downloadedTrackIds,
+                activeDownloadProgress = uiState.activeDownloadProgress,
                 bottomContentPadding = bottomPaddingWithMiniPlayer,
                 onQueryChange = vm::onSearchQueryChange,
                 onSubmitSearch = vm::submitSearch,
                 onPlayTrack = { track, list -> vm.playTrack(track, queue = list, openPlayerAfter = true) },
+                onAddToPlaylist = vm::openAddToPlaylist,
+                onDownloadTrack = vm::downloadTrack,
+                onCancelDownload = vm::cancelDownload,
             )
 
             NavTabId.LIBRARY -> LibraryScreen(
+                playlists = uiState.playlists,
+                selectedPlaylist = uiState.selectedPlaylist,
+                selectedPlaylistTracks = uiState.selectedPlaylistTracks,
                 likedTracks = uiState.likedTracks,
+                historyEntries = uiState.historyEntries,
+                downloads = uiState.downloads,
+                downloadedTrackIds = uiState.downloadedTrackIds,
+                activeDownloadProgress = uiState.activeDownloadProgress,
+                totalDownloadedBytes = uiState.totalDownloadedBytes,
+                streamCacheBytes = uiState.streamCacheBytes,
                 localTracks = uiState.localTracks,
                 activeTrackId = uiState.activeTrack.id,
                 hasAudioPermission = uiState.hasLocalAudioPermission,
@@ -187,15 +207,32 @@ private fun VelamareRoot(
                 onRequestAudioPermission = { permissionLauncher.launch(audioPermission) },
                 onRefreshLocalAudio = vm::refreshLocalAudio,
                 onPlayTrack = { track, list -> vm.playTrack(track, queue = list, openPlayerAfter = true) },
+                onOpenCreatePlaylist = vm::openCreatePlaylistDialog,
+                onOpenPlaylist = vm::openPlaylist,
+                onClosePlaylist = vm::closePlaylist,
+                onRenamePlaylist = vm::renamePlaylist,
+                onDeletePlaylist = vm::deletePlaylist,
+                onOpenAddToPlaylist = vm::openAddToPlaylist,
+                onRemoveFromPlaylist = vm::removeTrackFromPlaylist,
+                onClearHistory = vm::clearHistory,
+                onDownloadTrack = vm::downloadTrack,
+                onCancelDownload = vm::cancelDownload,
+                onDeleteDownload = vm::deleteDownload,
             )
 
             NavTabId.PROFILE -> ProfileScreen(
                 genreMode = uiState.genreMode,
                 localTrackCount = uiState.localTracks.size,
                 likedCount = uiState.likedTrackIds.size,
+                playlistCount = uiState.playlists.size,
+                downloadedCount = uiState.downloadedTrackIds.size,
+                totalDownloadedBytes = uiState.totalDownloadedBytes,
+                streamCacheBytes = uiState.streamCacheBytes,
                 bottomContentPadding = bottomPaddingWithMiniPlayer,
                 onSelectGenreMode = vm::setGenreMode,
                 onOpenPlayerPreview = vm::openPlayer,
+                onClearStreamCache = vm::clearStreamCache,
+                onClearAllDownloads = vm::clearAllDownloads,
             )
         }
 
@@ -315,6 +352,25 @@ private fun VelamareRoot(
                 positionMs = uiState.playback.positionMs,
                 onSeekTo = vm::seekTo,
                 onDismiss = vm::closeLyricsSheet,
+            )
+        }
+
+        uiState.playlistPickerTrack?.let { track ->
+            AddToPlaylistBottomSheet(
+                track = track,
+                playlists = uiState.playlists,
+                onSelectPlaylist = { playlistId -> vm.addTrackToPlaylist(playlistId, track) },
+                onCreateAndAdd = { name -> vm.createPlaylist(name = name, addTrackAfter = track) },
+                onDismiss = vm::closeAddToPlaylist,
+            )
+        }
+
+        if (uiState.isCreatePlaylistDialogOpen) {
+            PlaylistNameDialog(
+                title = "New playlist",
+                confirmLabel = "Create",
+                onConfirm = { name -> vm.createPlaylist(name = name) },
+                onDismiss = vm::closeCreatePlaylistDialog,
             )
         }
     }

@@ -24,7 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -60,10 +63,15 @@ fun SearchScreen(
     query: String,
     searchState: SearchUiState,
     activeTrackId: String,
+    downloadedTrackIds: Set<String>,
+    activeDownloadProgress: Map<String, Float>,
     bottomContentPadding: Dp,
     onQueryChange: (String) -> Unit,
     onSubmitSearch: () -> Unit,
     onPlayTrack: (Track, List<Track>) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onDownloadTrack: (Track) -> Unit,
+    onCancelDownload: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -322,13 +330,72 @@ fun SearchScreen(
                                 )
                             }
 
+                            if (track.sourceType != SourceType.LOCAL_DEVICE) {
+                                val dlProgress = activeDownloadProgress[track.id]
+                                val isDownloaded = downloadedTrackIds.contains(track.id)
+                                when {
+                                    dlProgress != null -> {
+                                        IconButton(
+                                            onClick = { onCancelDownload(track.id) },
+                                            modifier = Modifier.size(34.dp),
+                                        ) {
+                                            CircularProgressIndicator(
+                                                progress = { dlProgress.coerceIn(0.05f, 1f) },
+                                                color = VelamareColors.CoralAccent,
+                                                trackColor = VelamareColors.ObsidianCardHover,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                    isDownloaded -> {
+                                        Box(
+                                            modifier = Modifier.size(34.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DownloadDone,
+                                                contentDescription = "Downloaded",
+                                                tint = VelamareColors.CoralSoft,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        IconButton(
+                                            onClick = { onDownloadTrack(track) },
+                                            modifier = Modifier.size(34.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Download,
+                                                contentDescription = "Download offline",
+                                                tint = VelamareColors.InkSecondary,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            IconButton(
+                                onClick = { onAddToPlaylist(track) },
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                    contentDescription = "Add to playlist",
+                                    tint = VelamareColors.InkSecondary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+
                             if (track.durationMs > 0L) {
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(4.dp))
                                 Text(
                                     text = formatDurationMs(track.durationMs),
                                     style = TextStyle(fontFeatureSettings = "tnum"),
                                     color = VelamareColors.InkSecondary,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium,
                                 )
                             }

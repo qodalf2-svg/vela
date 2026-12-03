@@ -5,10 +5,13 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.velamare.music.AppContainer
 import com.velamare.music.data.CatalogSeed
+import com.velamare.music.data.local.DownloadState
+import com.velamare.music.data.offline.DownloadedTrackItem
+import com.velamare.music.data.repository.HistoryEntry
+import com.velamare.music.data.repository.PlaylistSummary
 import com.velamare.music.domain.model.HomeFilter
 import com.velamare.music.domain.model.LyricLine
 import com.velamare.music.domain.model.NavTabId
-import com.velamare.music.domain.model.RepeatMode
 import com.velamare.music.domain.model.Track
 import com.velamare.music.domain.model.VelaGenreMode
 import com.velamare.music.domain.model.VelaGenreTheme
@@ -42,6 +45,18 @@ data class VelamareUiState(
     val playback: PlaybackSnapshot = PlaybackSnapshot(),
     val recentlyPlayed: List<Track> = CatalogSeed.initialTracks.drop(1),
     val likedTrackIds: Set<String> = CatalogSeed.initialLikedIds,
+    val likedTracksFromDb: List<Track> = emptyList(),
+    val historyEntries: List<HistoryEntry> = emptyList(),
+    val playlists: List<PlaylistSummary> = emptyList(),
+    val selectedPlaylistId: Long? = null,
+    val selectedPlaylistTracks: List<Track> = emptyList(),
+    val playlistPickerTrack: Track? = null,
+    val isCreatePlaylistDialogOpen: Boolean = false,
+    val downloads: List<DownloadedTrackItem> = emptyList(),
+    val downloadedTrackIds: Set<String> = emptySet(),
+    val activeDownloadProgress: Map<String, Float> = emptyMap(),
+    val totalDownloadedBytes: Long = 0L,
+    val streamCacheBytes: Long = 0L,
     val knownTracks: Map<String, Track> = CatalogSeed.initialTracks.associateBy { it.id },
     val localTracks: List<Track> = emptyList(),
     val hasLocalAudioPermission: Boolean = false,
@@ -61,12 +76,24 @@ data class VelamareUiState(
         get() = likedTrackIds.contains(activeTrack.id)
 
     val likedTracks: List<Track>
-        get() = likedTrackIds.mapNotNull { knownTracks[it] }
+        get() = if (likedTracksFromDb.isNotEmpty() || likedTrackIds.isEmpty()) {
+            likedTracksFromDb
+        } else {
+            likedTrackIds.mapNotNull { knownTracks[it] }
+        }
+
+    val downloadedTracks: List<Track>
+        get() = downloads
+            .filter { it.state == DownloadState.COMPLETED }
+            .map { it.track }
+
+    val selectedPlaylist: PlaylistSummary?
+        get() = selectedPlaylistId?.let { id -> playlists.firstOrNull { it.id == id } }
 
     val filteredRecentTracks: List<Track>
         get() {
             val pool = when (selectedFilter) {
-                HomeFilter.DOWNLOADS -> localTracks
+                HomeFilter.DOWNLOADS -> (downloadedTracks + localTracks).distinctBy { it.id }
                 HomeFilter.ALL -> recentlyPlayed
                 else -> (recentlyPlayed + CatalogSeed.initialTracks).distinctBy { it.id }
                     .filter { it.moodTags.contains(selectedFilter) }
@@ -93,10 +120,22 @@ class VelamareViewModel(
     val uiState: StateFlow<VelamareUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var playlistTracksJob: Job? = null
 
     init {
+        seedLibrary()
         observePlayback()
+        observePlayedEvents()
         observeActiveTrackLyrics()
+        observeLibraryData()
+        observeOfflineData()
+    }
+
+    private fun seedLibrary() {
+        viewModelScope.launch {
+            runCatching { container.libraryRepository.seedDefaultsIfNeeded() }
+            runCatching { container.audioCacheManager.refreshCacheSize() }
+        }
     }
 
     private fun observePlayback() {
@@ -110,6 +149,108 @@ class VelamareViewModel(
                         knownTracks = updatedKnown,
                     )
                 }
+            }
+        }
+    }
+
+    private fun observePlayedEvents() {
+        viewModelScope.launch {
+            container.playerController.playedEvents.collect { track ->
+                runCatching { container.libraryRepository.recordPlay(track) }
+                runCatching { container.audioCacheManager.refreshCacheSize() }
+            }
+        }
+    }
+
+    private fun observeLibraryData() {
+        viewModelScope.launch {
+            container.libraryRepository.likedTracks.collectLatest { liked ->
+                _uiState.update { state ->
+                    val updatedKnown = state.knownTracks.toMutableMap()
+                    liked.forEach { updatedKnown[it.id] = it }
+                    state.copy(
+                        likedTracksFromDb = liked,
+                        knownTracks = updatedKnown,
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            container.libraryRepository.likedTrackIds.collectLatest { ids ->
+                _uiState.update { it.copy(likedTrackIds = ids) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.libraryRepository.recentHistory.collectLatest { history ->
+                _uiState.update { state ->
+                    val updatedKnown = state.knownTracks.toMutableMap()
+                    history.forEach { updatedKnown[it.track.id] = it.track }
+                    val distinctRecent = history
+                        .map { it.track }
+                        .distinctBy { it.id }
+                        .take(8)
+                    state.copy(
+                        historyEntries = history,
+                        recentlyPlayed = if (distinctRecent.isNotEmpty()) distinctRecent else state.recentlyPlayed,
+                        knownTracks = updatedKnown,
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            container.libraryRepository.playlists.collectLatest { list ->
+                _uiState.update { state ->
+                    val selectedStillExists = state.selectedPlaylistId?.let { sel ->
+                        list.any { it.id == sel }
+                    } ?: true
+                    state.copy(
+                        playlists = list,
+                        selectedPlaylistId = if (selectedStillExists) state.selectedPlaylistId else null,
+                        selectedPlaylistTracks = if (selectedStillExists) state.selectedPlaylistTracks else emptyList(),
+                    )
+                }
+            }
+        }
+    }
+
+    private fun observeOfflineData() {
+        viewModelScope.launch {
+            container.audioDownloadManager.downloads.collectLatest { items ->
+                _uiState.update { state ->
+                    val updatedKnown = state.knownTracks.toMutableMap()
+                    items.forEach { updatedKnown[it.track.id] = it.track }
+                    state.copy(
+                        downloads = items,
+                        knownTracks = updatedKnown,
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            container.audioDownloadManager.downloadedTrackIds.collectLatest { ids ->
+                _uiState.update { it.copy(downloadedTrackIds = ids) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.audioDownloadManager.activeProgress.collectLatest { prog ->
+                _uiState.update { it.copy(activeDownloadProgress = prog) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.audioDownloadManager.totalDownloadedBytes.collectLatest { bytes ->
+                _uiState.update { it.copy(totalDownloadedBytes = bytes) }
+            }
+        }
+
+        viewModelScope.launch {
+            container.audioCacheManager.cacheSizeBytes.collectLatest { bytes ->
+                _uiState.update { it.copy(streamCacheBytes = bytes) }
             }
         }
     }
@@ -139,6 +280,11 @@ class VelamareViewModel(
                 selectedTab = tab,
                 isPlayerOpen = false,
             )
+        }
+        if (tab == NavTabId.PROFILE || tab == NavTabId.LIBRARY) {
+            viewModelScope.launch {
+                runCatching { container.audioCacheManager.refreshCacheSize() }
+            }
         }
     }
 
@@ -184,13 +330,138 @@ class VelamareViewModel(
     fun dismissPlaybackError() = container.playerController.clearError()
 
     fun toggleLike(trackId: String = _uiState.value.activeTrack.id) {
-        _uiState.update { state ->
-            val next = if (state.likedTrackIds.contains(trackId)) {
-                state.likedTrackIds - trackId
-            } else {
-                state.likedTrackIds + trackId
+        val state = _uiState.value
+        val track = state.knownTracks[trackId]
+            ?: state.playback.queue.firstOrNull { it.id == trackId }
+            ?: state.activeTrack.takeIf { it.id == trackId }
+            ?: return
+
+        viewModelScope.launch {
+            runCatching { container.libraryRepository.toggleLike(track) }
+        }
+    }
+
+    fun toggleLikeTrack(track: Track) {
+        viewModelScope.launch {
+            runCatching { container.libraryRepository.toggleLike(track) }
+        }
+    }
+
+    // --- Playlists & History (Room) ---
+
+    fun openPlaylist(playlistId: Long) {
+        _uiState.update { it.copy(selectedPlaylistId = playlistId, selectedPlaylistTracks = emptyList()) }
+        playlistTracksJob?.cancel()
+        playlistTracksJob = viewModelScope.launch {
+            container.libraryRepository.observePlaylistTracks(playlistId).collectLatest { tracks ->
+                _uiState.update { state ->
+                    val updatedKnown = state.knownTracks.toMutableMap()
+                    tracks.forEach { updatedKnown[it.id] = it }
+                    state.copy(
+                        selectedPlaylistTracks = tracks,
+                        knownTracks = updatedKnown,
+                    )
+                }
             }
-            state.copy(likedTrackIds = next)
+        }
+    }
+
+    fun closePlaylist() {
+        playlistTracksJob?.cancel()
+        playlistTracksJob = null
+        _uiState.update { it.copy(selectedPlaylistId = null, selectedPlaylistTracks = emptyList()) }
+    }
+
+    fun openCreatePlaylistDialog() {
+        _uiState.update { it.copy(isCreatePlaylistDialogOpen = true) }
+    }
+
+    fun closeCreatePlaylistDialog() {
+        _uiState.update { it.copy(isCreatePlaylistDialogOpen = false) }
+    }
+
+    fun createPlaylist(name: String, description: String = "", addTrackAfter: Track? = null) {
+        viewModelScope.launch {
+            val newId = runCatching { container.libraryRepository.createPlaylist(name, description) }.getOrNull()
+            if (newId != null && addTrackAfter != null) {
+                runCatching { container.libraryRepository.addTrackToPlaylist(newId, addTrackAfter) }
+            }
+            _uiState.update {
+                it.copy(
+                    isCreatePlaylistDialogOpen = false,
+                    playlistPickerTrack = if (addTrackAfter != null) null else it.playlistPickerTrack,
+                )
+            }
+        }
+    }
+
+    fun renamePlaylist(playlistId: Long, newName: String) {
+        viewModelScope.launch {
+            runCatching { container.libraryRepository.renamePlaylist(playlistId, newName) }
+        }
+    }
+
+    fun deletePlaylist(playlistId: Long) {
+        viewModelScope.launch {
+            runCatching { container.libraryRepository.deletePlaylist(playlistId) }
+            if (_uiState.value.selectedPlaylistId == playlistId) {
+                closePlaylist()
+            }
+        }
+    }
+
+    fun openAddToPlaylist(track: Track) {
+        _uiState.update { it.copy(playlistPickerTrack = track) }
+    }
+
+    fun closeAddToPlaylist() {
+        _uiState.update { it.copy(playlistPickerTrack = null) }
+    }
+
+    fun addTrackToPlaylist(playlistId: Long, track: Track) {
+        viewModelScope.launch {
+            runCatching { container.libraryRepository.addTrackToPlaylist(playlistId, track) }
+            _uiState.update { it.copy(playlistPickerTrack = null) }
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: Long, trackId: String) {
+        viewModelScope.launch {
+            runCatching { container.libraryRepository.removeTrackFromPlaylist(playlistId, trackId) }
+        }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch {
+            runCatching { container.libraryRepository.clearHistory() }
+        }
+    }
+
+    // --- Offline Downloads & Stream Cache ---
+
+    fun downloadTrack(track: Track) {
+        container.audioDownloadManager.downloadTrack(track)
+    }
+
+    fun cancelDownload(trackId: String) {
+        container.audioDownloadManager.cancelDownload(trackId)
+    }
+
+    fun deleteDownload(trackId: String) {
+        viewModelScope.launch {
+            runCatching { container.audioDownloadManager.deleteDownload(trackId) }
+        }
+    }
+
+    fun clearStreamCache() {
+        viewModelScope.launch {
+            runCatching { container.audioCacheManager.clearStreamCache() }
+        }
+    }
+
+    fun clearAllDownloads() {
+        viewModelScope.launch {
+            runCatching { container.audioDownloadManager.clearAllDownloads() }
         }
     }
 

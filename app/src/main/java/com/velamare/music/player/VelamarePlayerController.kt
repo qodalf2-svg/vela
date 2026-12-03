@@ -3,11 +3,13 @@ package com.velamare.music.player
 import android.content.ComponentName
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.OptIn
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -22,8 +24,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -48,11 +53,15 @@ class VelamarePlayerController(
     private val context: Context,
     private val innerTubeSource: InnerTubeMusicSource,
     private val localSource: LocalMediaSource,
+    private val offlineUriResolver: suspend (String) -> String? = { null },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     private val _snapshot = MutableStateFlow(PlaybackSnapshot())
     val snapshot: StateFlow<PlaybackSnapshot> = _snapshot.asStateFlow()
+
+    private val _playedEvents = MutableSharedFlow<Track>(extraBufferCapacity = 16)
+    val playedEvents: SharedFlow<Track> = _playedEvents.asSharedFlow()
 
     private val resolvedUrlCache = mutableMapOf<String, String>()
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -240,11 +249,15 @@ class VelamarePlayerController(
         }
     }
 
+    @OptIn(UnstableApi::class)
     private fun loadAndPlay(track: Track) {
         playJob?.cancel()
         playJob = scope.launch {
             _snapshot.update { it.copy(isBuffering = true, errorMessage = null) }
-            val streamUrl = resolvedUrlCache[track.id] ?: resolveStream(track)?.also {
+
+            // Prefer offline downloaded audio file first to save mobile data
+            val offlineUri = runCatching { offlineUriResolver(track.id) }.getOrNull()
+            val streamUrl = offlineUri ?: resolvedUrlCache[track.id] ?: resolveStream(track)?.also {
                 resolvedUrlCache[track.id] = it
             }
 
@@ -285,10 +298,16 @@ class VelamarePlayerController(
             val mediaItem = MediaItem.Builder()
                 .setMediaId(track.id)
                 .setUri(streamUrl)
+                .apply {
+                    if (streamUrl.startsWith("http", ignoreCase = true)) {
+                        setCustomCacheKey(track.id)
+                    }
+                }
                 .setMediaMetadata(metadata)
                 .build()
 
             hasLoadedCurrentTrack = true
+            _playedEvents.tryEmit(track)
             ctrl.setMediaItem(mediaItem)
             ctrl.prepare()
             ctrl.play()
